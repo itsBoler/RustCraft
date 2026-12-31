@@ -98,9 +98,23 @@ class MainActivity : AppCompatActivity() {
             textZoom = 100
         }
 
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
+
         webView.addJavascriptInterface(FerroNativeBridge(this), "FerroNative")
 
-        webView.webChromeClient = object : WebChromeClient() {}
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
+                if (consoleMessage != null) {
+                    android.util.Log.d(
+                        "FerroIDEWeb",
+                        "${consoleMessage.messageLevel()}: ${consoleMessage.message()} (${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})"
+                    )
+                }
+                return super.onConsoleMessage(consoleMessage)
+            }
+        }
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
@@ -190,12 +204,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Serves statically exported Next.js files from `assets/www/` with SPA fallback
-     * and explicit MIME types (including `.js`, `.css`, `.woff2`, `.webmanifest`, `.svg`, `.wasm`).
+     * Serves statically exported Next.js files from `assets/www/` with explicit HTTP 200 OK
+     * responses, proper MIME/charset headers, binary-safe null encoding, and SPA fallback
+     * restricted strictly to HTML routes.
      */
     private inner class LocalWwwPathHandler : WebViewAssetLoader.PathHandler {
         override fun handle(path: String): WebResourceResponse? {
-            val clean = path.trimStart('/')
+            val clean = path.substringBefore('?').substringBefore('#').trimStart('/')
+            val hasFileExtension = clean.substringAfterLast('/', clean).contains('.')
             val candidates = buildList {
                 if (clean.isEmpty()) {
                     add("$ASSET_ROOT/index.html")
@@ -203,7 +219,7 @@ class MainActivity : AppCompatActivity() {
                     add("$ASSET_ROOT/$clean")
                     if (clean.endsWith("/")) {
                         add("$ASSET_ROOT/${clean}index.html")
-                    } else if (!clean.contains('.')) {
+                    } else if (!hasFileExtension) {
                         add("$ASSET_ROOT/$clean/index.html")
                         add("$ASSET_ROOT/$clean.html")
                     }
@@ -217,16 +233,54 @@ class MainActivity : AppCompatActivity() {
                     continue
                 }
                 val mime = resolveMimeType(assetPath)
-                return WebResourceResponse(mime, "UTF-8", stream)
+                val encoding = if (isTextMime(mime)) "UTF-8" else null
+                val cacheControl = if (assetPath.contains("/_next/static/")) {
+                    "public, max-age=31536000, immutable"
+                } else {
+                    "no-cache"
+                }
+                val headers = mapOf(
+                    "Content-Type" to if (encoding != null) "$mime; charset=utf-8" else mime,
+                    "Access-Control-Allow-Origin" to "*",
+                    "Cache-Control" to cacheControl
+                )
+                return WebResourceResponse(mime, encoding, 200, "OK", headers, stream)
+            }
+
+            // Never return HTML for missing CSS/JS/font/image assets
+            if (hasFileExtension && !clean.endsWith(".html", ignoreCase = true)) {
+                android.util.Log.w("FerroIDEAssets", "Missing static asset: $clean")
+                return WebResourceResponse(
+                    "text/plain",
+                    "UTF-8",
+                    404,
+                    "Not Found",
+                    mapOf("Content-Type" to "text/plain; charset=utf-8"),
+                    "Not Found".byteInputStream()
+                )
             }
 
             // Soft fallback to root index.html for unknown client routes
             return try {
-                WebResourceResponse("text/html", "UTF-8", assets.open("$ASSET_ROOT/index.html"))
+                WebResourceResponse(
+                    "text/html",
+                    "UTF-8",
+                    200,
+                    "OK",
+                    mapOf("Content-Type" to "text/html; charset=utf-8", "Cache-Control" to "no-cache"),
+                    assets.open("$ASSET_ROOT/index.html")
+                )
             } catch (_: Exception) {
                 null
             }
         }
+
+        private fun isTextMime(mime: String): Boolean =
+            mime.startsWith("text/") ||
+                mime == "application/javascript" ||
+                mime == "application/json" ||
+                mime == "application/manifest+json" ||
+                mime == "image/svg+xml"
 
         private fun resolveMimeType(assetPath: String): String {
             val ext = assetPath.substringAfterLast('.', "").lowercase()

@@ -32,15 +32,12 @@ jobs:
           BUILD_STATIC: 'true'
         run: npm run build
 
-      - name: Embed static bundle into Android assets
+      - name: Inline Android-safe CSS & embed static bundle into Android assets
         run: |
-          rm -rf android/app/src/main/assets/www
-          mkdir -p android/app/src/main/assets/www
-          cp -r out/. android/app/src/main/assets/www/
-          rm -rf android/app/src/main/assets/www/assets/aistudio
-          test -f android/app/src/main/assets/www/index.html
+          node scripts/prepare-offline-android.mjs
           echo "Bundled offline files:"
           ls -la android/app/src/main/assets/www/
+          ls -la android/app/src/main/assets/www/_next/static/css/
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
