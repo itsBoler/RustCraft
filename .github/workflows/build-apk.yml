@@ -1,0 +1,91 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: 'Published FerroIDE HTTPS URL to wrap in the APK'
+        required: true
+        default: 'https://ais-pre-vl46jnz6txzyn44xgt4nwt-1007372871870.asia-northeast1.run.app'
+      app_id:
+        description: 'Android package ID'
+        required: true
+        default: 'dev.ferroide.app'
+      app_name:
+        description: 'Android app label'
+        required: true
+        default: 'FerroIDE'
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Java 21 (for Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Scaffold Capacitor Android shell
+        env:
+          APP_URL: ${{ inputs.app_url }}
+          APP_ID: ${{ inputs.app_id }}
+          APP_NAME: ${{ inputs.app_name }}
+        run: |
+          mkdir -p /tmp/ferro-apk/www
+          cd /tmp/ferro-apk
+          npm init -y
+          npm install @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7
+          echo '<!doctype html><html><body style="background:#141414;color:#e8e8e8;font-family:sans-serif;padding:24px">Loading FerroIDE...</body></html>' > www/index.html
+          node -e '
+            const fs = require("fs");
+            fs.writeFileSync("capacitor.config.json", JSON.stringify({
+              appId: process.env.APP_ID,
+              appName: process.env.APP_NAME,
+              webDir: "www",
+              server: {
+                url: process.env.APP_URL,
+                cleartext: false
+              },
+              android: {
+                backgroundColor: "#141414"
+              }
+            }, null, 2));
+          '
+          npx cap add android
+          npx cap sync android
+
+      - name: Copy FerroIDE launcher icon
+        run: |
+          if [ -f public/pwa-512x512.png ]; then
+            for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+              mkdir -p "/tmp/ferro-apk/android/app/src/main/res/$dir"
+              cp public/pwa-512x512.png "/tmp/ferro-apk/android/app/src/main/res/$dir/ic_launcher.png"
+              cp public/pwa-512x512.png "/tmp/ferro-apk/android/app/src/main/res/$dir/ic_launcher_round.png"
+            done
+          fi
+
+      - name: Build Debug APK
+        working-directory: /tmp/ferro-apk/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferroide-debug-apk
+          path: /tmp/ferro-apk/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
