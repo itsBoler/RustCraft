@@ -1,6 +1,8 @@
 name: Build Android APK
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       app_url:
@@ -17,7 +19,7 @@ on:
         default: 'FerroIDE'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -79,13 +81,44 @@ jobs:
             done
           fi
 
+      - name: Resolve pre-release tag
+        id: version
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="v${VERSION}-pre.${GITHUB_RUN_NUMBER}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
       - name: Build Debug APK
         working-directory: /tmp/ferro-apk/android
         run: ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare APK asset
+        run: |
+          mkdir -p release-assets
+          cp /tmp/ferro-apk/android/app/build/outputs/apk/debug/app-debug.apk \
+            "release-assets/FerroIDE-${{ steps.version.outputs.tag }}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ferroide-debug-apk
-          path: /tmp/ferro-apk/android/app/build/outputs/apk/debug/app-debug.apk
+          path: release-assets/*.apk
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish APK as pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          ASSET="release-assets/FerroIDE-${TAG}.apk"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$ASSET" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "FerroIDE ${TAG}" \
+              --prerelease \
+              --generate-notes
+          fi
