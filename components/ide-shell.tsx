@@ -180,6 +180,7 @@ export function IdeShell() {
         setCompileResult(res);
         if (res.shader.ok) setLastGoodShader(res.shader.glslFragment);
       }
+      document.documentElement.dataset.ferroHydrated = '1';
       setHydrated(true);
     });
     return () => window.cancelAnimationFrame(raf);
@@ -237,16 +238,14 @@ export function IdeShell() {
 
   const closeTab = useCallback(
     (path: string) => {
-      setOpenTabPaths((prev) => {
-        if (prev.length <= 1) return prev;
-        const next = prev.filter((p) => p !== path);
-        if (path === activeFilePath) {
-          setActiveFilePath(next[next.length - 1]);
-        }
-        return next;
-      });
+      if (openTabPaths.length <= 1) return;
+      const next = openTabPaths.filter((p) => p !== path);
+      setOpenTabPaths(next);
+      if (path === activeFilePath && next.length > 0) {
+        setActiveFilePath(next[next.length - 1]);
+      }
     },
-    [activeFilePath]
+    [openTabPaths, activeFilePath]
   );
 
   const executeCompile = useCallback(
@@ -344,16 +343,17 @@ export function IdeShell() {
 
   const handleDeleteFile = useCallback(
     (path: string) => {
-      setFiles((prev) => {
-        const next = prev.filter((f) => f.path !== path);
-        if (path === activeFilePath && next.length > 0) {
-          setActiveFilePath(next[0].path);
-        }
-        return next;
-      });
-      setOpenTabPaths((prev) => prev.filter((p) => p !== path));
+      const nextFiles = files.filter((f) => f.path !== path);
+      if (nextFiles.length === 0) return;
+      setFiles(nextFiles);
+      const nextTabs = openTabPaths.filter((p) => p !== path);
+      const fallbackActive = nextTabs.length > 0 ? nextTabs[nextTabs.length - 1] : nextFiles[0].path;
+      setOpenTabPaths(nextTabs.length > 0 ? nextTabs : [fallbackActive]);
+      if (path === activeFilePath) {
+        setActiveFilePath(fallbackActive);
+      }
     },
-    [activeFilePath]
+    [files, openTabPaths, activeFilePath]
   );
 
   const handleFormat = useCallback(() => {
@@ -413,6 +413,18 @@ export function IdeShell() {
   const handleResetTemplate = useCallback(() => {
     setFiles(activeTemplate.files);
     setActiveFilePath('src/main.rs');
+    setOpenTabPaths(
+      ['src/main.rs', 'src/shaders/scene.wgsl', 'Cargo.toml'].filter((p) =>
+        activeTemplate.files.some((f) => f.path === p)
+      )
+    );
+    setDebugState((prev) => ({
+      ...prev,
+      status: 'idle',
+      activeFile: null,
+      activeLine: null,
+      stepCount: 0,
+    }));
     executeCompile('run', activeTemplate.files, toolchain, activeTemplate.id);
   }, [activeTemplate, toolchain, executeCompile]);
 
@@ -429,36 +441,33 @@ export function IdeShell() {
   const handleDebugStart = useCallback(() => {
     const res = executeCompile('build');
     if (!res.ok) return;
-    setDebugState((prev) => {
-      const next = startDebugSession(
-        prev,
-        res.executableLines,
-        res.sceneParams,
-        toolchain,
-        latestViewportTimeRef.current.elapsed
-      );
-      if (next.activeFile && next.activeLine) {
-        setActiveFilePath(next.activeFile);
-        setOpenTabPaths((tabs) => (tabs.includes(next.activeFile!) ? tabs : [...tabs, next.activeFile!]));
-        setJumpTarget({ line: next.activeLine, nonce: Date.now() });
-      }
-      return next;
-    });
+    const next = startDebugSession(
+      debugState,
+      res.executableLines,
+      res.sceneParams,
+      toolchain,
+      latestViewportTimeRef.current.elapsed
+    );
+    setDebugState(next);
+    if (next.activeFile && next.activeLine) {
+      setActiveFilePath(next.activeFile);
+      setOpenTabPaths((tabs) => (tabs.includes(next.activeFile!) ? tabs : [...tabs, next.activeFile!]));
+      setJumpTarget({ line: next.activeLine, nonce: Date.now() });
+    }
     setDrawerTab('debug');
     setDrawerCollapsed(false);
     setMobileConsoleOpen(true);
-  }, [executeCompile, toolchain]);
+  }, [executeCompile, debugState, toolchain]);
 
   const handleDebugStep = useCallback(() => {
-    setDebugState((prev) => {
-      const next = stepDebugSession(prev, compileResult.executableLines, compileResult.sceneParams, toolchain);
-      if (next.activeFile && next.activeLine) {
-        setActiveFilePath(next.activeFile);
-        setJumpTarget({ line: next.activeLine, nonce: Date.now() });
-      }
-      return next;
-    });
-  }, [compileResult.executableLines, compileResult.sceneParams, toolchain]);
+    const next = stepDebugSession(debugState, compileResult.executableLines, compileResult.sceneParams, toolchain);
+    setDebugState(next);
+    if (next.activeFile && next.activeLine) {
+      setActiveFilePath(next.activeFile);
+      setOpenTabPaths((tabs) => (tabs.includes(next.activeFile!) ? tabs : [...tabs, next.activeFile!]));
+      setJumpTarget({ line: next.activeLine, nonce: Date.now() });
+    }
+  }, [debugState, compileResult.executableLines, compileResult.sceneParams, toolchain]);
 
   const handleDebugContinue = useCallback(() => {
     setDebugState((prev) => ({ ...prev, status: 'running', activeLine: null }));
@@ -512,8 +521,11 @@ export function IdeShell() {
         );
       }
       if (cmd === 'cargo fmt') {
-        handleFormat();
-        return [`Formatted ${activeFilePath}`];
+        if (activeFile.language === 'rust' || activeFile.language === 'wgsl') {
+          handleFormat();
+          return [`Formatted ${activeFilePath}`];
+        }
+        return [`Skipped ${activeFilePath} (formatter supports .rs and .wgsl files)`];
       }
       if (cmd === 'adb logcat') {
         return logcat.map((l) => `${l.time} ${l.level}/${l.tag}: ${l.message}`);
@@ -541,7 +553,7 @@ export function IdeShell() {
       if (cmd.startsWith('cargo test')) return executeCompile('test').logs.map((l) => l.text);
       return [`Unknown command: ${cmd}. Type \`help\` for available commands.`];
     },
-    [files, toolchain, handleFormat, activeFilePath, executeCompile, logcat, apkConfig]
+    [files, toolchain, handleFormat, activeFilePath, activeFile.language, executeCompile, logcat, apkConfig]
   );
 
   useEffect(() => {
@@ -989,6 +1001,7 @@ export function IdeShell() {
                             pausedByDebugger={debugState.status === 'paused'}
                             onTimeUpdate={handleViewportTimeUpdate}
                             onApplyUniformsToCode={handleApplyUniformsToCode}
+                            onBackToEditor={() => setMobileViewportFull(false)}
                             compact
                           />
                         </div>

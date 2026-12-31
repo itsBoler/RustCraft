@@ -17,6 +17,7 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { Diagnostic, ProjectFile } from '@/lib/types';
+import { downloadTextNativeOrWeb } from '@/lib/native-bridge';
 
 interface FileExplorerProps {
   projectName: string;
@@ -76,11 +77,14 @@ export function FileExplorer({
     return [...list].sort((a, b) => a.path.localeCompare(b.path));
   }, [files, search]);
 
+  const sanitizePath = (raw: string): string =>
+    raw.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+
   const submitNewFile = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = newPath.trim().replace(/^\/+/, '');
-    if (!cleaned) {
-      setCreateError('Enter a valid file path');
+    const cleaned = sanitizePath(newPath);
+    if (!cleaned || cleaned.includes('..')) {
+      setCreateError('Enter a valid relative file path');
       return;
     }
     if (files.some((f) => f.path === cleaned)) {
@@ -96,8 +100,8 @@ export function FileExplorer({
   const submitRename = (e: React.FormEvent) => {
     e.preventDefault();
     if (!renamingPath || !onRenameFile) return;
-    const cleaned = renameValue.trim().replace(/^\/+/, '');
-    if (!cleaned || cleaned === renamingPath || files.some((f) => f.path === cleaned)) {
+    const cleaned = sanitizePath(renameValue);
+    if (!cleaned || cleaned.includes('..') || cleaned === renamingPath || files.some((f) => f.path === cleaned)) {
       setRenamingPath(null);
       return;
     }
@@ -106,15 +110,7 @@ export function FileExplorer({
   };
 
   const downloadSingleFile = (file: ProjectFile) => {
-    const blob = new Blob([file.content], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = file.path.split('/').pop() ?? 'file.txt';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    downloadTextNativeOrWeb(file.path.split('/').pop() ?? 'file.txt', file.content, 'text/plain');
   };
 
   return (
@@ -184,8 +180,15 @@ export function FileExplorer({
 
       {/* Inline New File Form */}
       {creating && (
-        <form onSubmit={submitNewFile} className="p-2.5 border-b border-white/[0.06] bg-[#161b22] space-y-2 shrink-0">
-          <label className="block text-[11px] font-medium text-[#98a3b3]" htmlFor="new-file-path">
+        <form
+          onSubmit={submitNewFile}
+          className="p-2.5 border-b space-y-2 shrink-0"
+          style={{
+            backgroundColor: 'var(--acode-primary)',
+            borderColor: 'var(--acode-border)',
+          }}
+        >
+          <label className="block text-[11px] font-medium" style={{ color: 'var(--acode-text-secondary)' }} htmlFor="new-file-path">
             New file path
           </label>
           <input
@@ -197,14 +200,23 @@ export function FileExplorer({
               setCreateError(null);
             }}
             placeholder="src/module.rs"
-            className="w-full h-9 md:h-8 px-2.5 rounded-md bg-[#0d1014] border border-white/[0.12] editor-font text-xs text-[#e6ebf1] outline-none focus:border-[#e06c3a]"
+            className="w-full h-9 md:h-8 px-2.5 rounded-md border editor-font text-xs outline-none"
+            style={{
+              backgroundColor: 'var(--acode-bg)',
+              borderColor: 'var(--acode-border)',
+              color: 'var(--acode-text)',
+            }}
             autoFocus
           />
-          {createError && <p className="text-[11px] text-[#e05252]">{createError}</p>}
+          {createError && <p className="text-[11px]" style={{ color: 'var(--acode-err)' }}>{createError}</p>}
           <div className="flex items-center gap-1.5">
             <button
               type="submit"
-              className="flex-1 inline-flex items-center justify-center gap-1 h-8 rounded-md bg-[#e06c3a] hover:bg-[#eb7d4c] text-[#0d1014] text-xs font-semibold transition-colors"
+              className="flex-1 inline-flex items-center justify-center gap-1 h-8 rounded-md text-xs font-semibold transition-colors"
+              style={{
+                backgroundColor: 'var(--acode-active)',
+                color: 'var(--acode-active-text)',
+              }}
             >
               <Check className="w-3.5 h-3.5" />
               Create
@@ -212,7 +224,8 @@ export function FileExplorer({
             <button
               type="button"
               onClick={() => setCreating(false)}
-              className="inline-flex items-center justify-center h-8 px-2.5 rounded-md bg-white/[0.06] hover:bg-white/[0.1] text-[#c7d0dc] text-xs transition-colors"
+              className="inline-flex items-center justify-center h-8 px-2.5 rounded-md hover:bg-white/[0.1] text-xs transition-colors"
+              style={{ color: 'var(--acode-text-secondary)' }}
             >
               <X className="w-3.5 h-3.5" />
             </button>

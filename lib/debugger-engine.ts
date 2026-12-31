@@ -122,7 +122,9 @@ export function startDebugSession(
   let targetFile = 'src/main.rs';
   let targetLine = 1;
 
-  const bpFiles = Object.keys(state.breakpoints).filter((f) => (state.breakpoints[f]?.length ?? 0) > 0);
+  const bpFiles = Object.keys(state.breakpoints).filter(
+    (f) => (state.breakpoints[f]?.length ?? 0) > 0 && (f in executableLines)
+  );
   if (bpFiles.length > 0) {
     targetFile = bpFiles[0];
     targetLine = state.breakpoints[targetFile][0];

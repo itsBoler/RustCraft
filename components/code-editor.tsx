@@ -139,6 +139,7 @@ export function CodeEditor({
       };
     });
     onChange(prevContent);
+    window.requestAnimationFrame(() => updateCaretInfo());
   };
 
   const handleRedo = () => {
@@ -159,6 +160,7 @@ export function CodeEditor({
       };
     });
     onChange(nextContent);
+    window.requestAnimationFrame(() => updateCaretInfo());
   };
 
   const lines = useMemo(() => file.content.split('\n'), [file.content]);
@@ -330,6 +332,16 @@ export function CodeEditor({
       }
       return;
     }
+    if (
+      ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') ||
+      ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'z')
+    ) {
+      if (canRedo) {
+        e.preventDefault();
+        handleRedo();
+      }
+      return;
+    }
     if (e.key === 'Tab') {
       e.preventDefault();
       const ta = e.currentTarget;
@@ -371,10 +383,20 @@ export function CodeEditor({
     const lineEnd = nextNl === -1 ? file.content.length : nextNl;
     const currentLine = file.content.slice(lineStart, lineEnd);
     const trimmed = currentLine.trimStart();
-    const prefix = file.language === 'toml' ? '# ' : '// ';
-    const updatedLine = trimmed.startsWith(prefix.trim())
-      ? currentLine.replace(new RegExp(`^(\\s*)${prefix.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s?`), '$1')
-      : currentLine.replace(/^(\s*)/, `$1${prefix}`);
+    let updatedLine: string;
+    if (file.language === 'xml') {
+      const indent = currentLine.slice(0, currentLine.length - trimmed.length);
+      if (trimmed.startsWith('<!--') && trimmed.endsWith('-->')) {
+        updatedLine = `${indent}${trimmed.slice(4, -3).trim()}`;
+      } else {
+        updatedLine = `${indent}<!-- ${trimmed} -->`;
+      }
+    } else {
+      const prefix = file.language === 'toml' ? '# ' : '// ';
+      updatedLine = trimmed.startsWith(prefix.trim())
+        ? currentLine.replace(new RegExp(`^(\\s*)${prefix.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s?`), '$1')
+        : currentLine.replace(/^(\s*)/, `$1${prefix}`);
+    }
     const next = `${file.content.slice(0, lineStart)}${updatedLine}${file.content.slice(lineEnd)}`;
     commitChange(next);
     window.requestAnimationFrame(() => {
@@ -384,7 +406,8 @@ export function CodeEditor({
 
   const handleReplaceAll = () => {
     if (!findQuery) return;
-    const next = file.content.split(findQuery).join(replaceQuery);
+    const escaped = findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const next = file.content.replace(new RegExp(escaped, 'gi'), () => replaceQuery);
     commitChange(next);
   };
 
@@ -700,6 +723,7 @@ export function CodeEditor({
         <div className="flex items-center justify-between px-0.5 h-10 overflow-x-auto">
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => setCtrlArmed((v) => !v)}
             aria-pressed={ctrlArmed}
             aria-label="Toggle sticky Ctrl modifier"
@@ -713,6 +737,7 @@ export function CodeEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => insertSymbol('    ')}
             aria-label="Insert tab indent"
             className="min-w-[30px] h-8 px-1 rounded text-[11px] font-medium editor-font shrink-0 active:bg-white/10"
@@ -722,6 +747,7 @@ export function CodeEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => moveCaret('left')}
             aria-label="Move cursor left"
             className="min-w-[28px] flex-1 h-8 flex items-center justify-center rounded shrink-0 active:bg-white/10"
@@ -731,6 +757,7 @@ export function CodeEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => moveCaret('up')}
             aria-label="Move cursor up"
             className="min-w-[28px] flex-1 h-8 flex items-center justify-center rounded shrink-0 active:bg-white/10"
@@ -740,6 +767,7 @@ export function CodeEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => moveCaret('down')}
             aria-label="Move cursor down"
             className="min-w-[28px] flex-1 h-8 flex items-center justify-center rounded shrink-0 active:bg-white/10"
@@ -749,6 +777,7 @@ export function CodeEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => moveCaret('right')}
             aria-label="Move cursor right"
             className="min-w-[28px] flex-1 h-8 flex items-center justify-center rounded shrink-0 active:bg-white/10"
@@ -758,6 +787,7 @@ export function CodeEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleUndo}
             disabled={!canUndo}
             aria-label="Undo edit"
@@ -768,6 +798,7 @@ export function CodeEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleRedo}
             disabled={!canRedo}
             aria-label="Redo edit"
@@ -778,6 +809,7 @@ export function CodeEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => setFindOpen((o) => !o)}
             aria-label="Toggle find and replace"
             className="min-w-[28px] flex-1 h-8 flex items-center justify-center rounded shrink-0 active:bg-white/10"
@@ -788,6 +820,7 @@ export function CodeEditor({
           {onOpenCommandPalette && (
             <button
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={onOpenCommandPalette}
               aria-label="Open command palette"
               className="min-w-[28px] flex-1 h-8 flex items-center justify-center rounded shrink-0 active:bg-white/10"
@@ -799,6 +832,7 @@ export function CodeEditor({
           {onToggleQuickTools && (
             <button
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={onToggleQuickTools}
               aria-label={quickToolsExpanded ? 'Collapse QuickTools symbols row' : 'Expand QuickTools symbols row'}
               className="min-w-[26px] h-8 flex items-center justify-center rounded shrink-0 active:bg-white/10"
@@ -817,17 +851,19 @@ export function CodeEditor({
           >
             <button
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={toggleCommentLine}
               aria-label="Toggle comment on current line"
               className="min-w-[34px] h-7 px-2 rounded editor-font text-xs font-medium shrink-0 active:bg-white/10"
               style={{ color: 'var(--acode-text-secondary)' }}
             >
-              {file.language === 'toml' ? '#' : '//'}
+              {file.language === 'toml' ? '#' : file.language === 'xml' ? '<!>' : '//'}
             </button>
             {QUICK_SYMBOLS.map((sym) => (
               <button
                 key={sym}
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertSymbol(sym)}
                 className="min-w-[32px] h-7 px-2 rounded editor-font text-xs font-medium shrink-0 active:bg-white/10"
                 style={{ color: 'var(--acode-text)' }}

@@ -60,6 +60,8 @@ class MainActivity : AppCompatActivity() {
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#141414"))
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            isFocusable = true
+            isFocusableInTouchMode = true
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -158,6 +160,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        webView.requestFocus()
         webView.loadUrl(ENTRY_URL)
     }
 
@@ -240,7 +243,6 @@ class MainActivity : AppCompatActivity() {
                     "no-cache"
                 }
                 val headers = mapOf(
-                    "Content-Type" to if (encoding != null) "$mime; charset=utf-8" else mime,
                     "Access-Control-Allow-Origin" to "*",
                     "Cache-Control" to cacheControl
                 )
@@ -255,7 +257,7 @@ class MainActivity : AppCompatActivity() {
                     "UTF-8",
                     404,
                     "Not Found",
-                    mapOf("Content-Type" to "text/plain; charset=utf-8"),
+                    emptyMap(),
                     "Not Found".byteInputStream()
                 )
             }
@@ -267,7 +269,7 @@ class MainActivity : AppCompatActivity() {
                     "UTF-8",
                     200,
                     "OK",
-                    mapOf("Content-Type" to "text/html; charset=utf-8", "Cache-Control" to "no-cache"),
+                    mapOf("Cache-Control" to "no-cache"),
                     assets.open("$ASSET_ROOT/index.html")
                 )
             } catch (_: Exception) {

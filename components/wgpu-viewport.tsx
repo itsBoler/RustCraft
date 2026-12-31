@@ -12,8 +12,10 @@ import {
   SlidersHorizontal,
   Camera,
   Check,
+  ArrowLeft,
 } from 'lucide-react';
 import { RenderPassMode, SceneParameters, WgpuBackend } from '@/lib/types';
+import { downloadDataUrlNativeOrWeb } from '@/lib/native-bridge';
 
 interface UniformOverrides {
   metallic: number;
@@ -35,6 +37,7 @@ interface WgpuViewportProps {
   compact?: boolean;
   onToggleExpand?: () => void;
   expanded?: boolean;
+  onBackToEditor?: () => void;
 }
 
 const VERTEX_SHADER = `#version 300 es
@@ -99,6 +102,7 @@ export function WgpuViewport({
   compact = false,
   onToggleExpand,
   expanded = false,
+  onBackToEditor,
 }: WgpuViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -112,7 +116,10 @@ export function WgpuViewport({
   const [uniformsOpen, setUniformsOpen] = useState(false);
   const [captured, setCaptured] = useState(false);
   const [applied, setApplied] = useState(false);
-  const [overrides, setOverrides] = useState<UniformOverrides | null>(null);
+  const [overrideEntry, setOverrideEntry] = useState<{ geometry: string; values: UniformOverrides } | null>(null);
+
+  const overrides =
+    overrideEntry && overrideEntry.geometry === sceneParams.geometry ? overrideEntry.values : null;
 
   const activeParams: SceneParameters = useMemo(
     () =>
@@ -130,8 +137,11 @@ export function WgpuViewport({
 
   const glRef = useRef<WebGL2RenderingContext | null>(null);
   const programRef = useRef<WebGLProgram | null>(null);
+  const quadRef = useRef<WebGLBuffer | null>(null);
   const uniformsRef = useRef<Record<string, WebGLUniformLocation | null>>({});
   const isSoftwareRef = useRef(false);
+  const latestFragRef = useRef(glslFragment);
+  const latestShaderOkRef = useRef(shaderOk);
 
   const stateRef = useRef({
     isPlaying: true,
@@ -160,6 +170,8 @@ export function WgpuViewport({
   }, [isPlaying, pausedByDebugger, activeParams, passMode, onTimeUpdate]);
 
   useEffect(() => {
+    latestFragRef.current = glslFragment;
+    latestShaderOkRef.current = shaderOk;
     const gl = glRef.current;
     if (!gl || !shaderOk || !glslFragment) return;
 
@@ -230,43 +242,56 @@ export function WgpuViewport({
       isSoftwareRef.current = false;
     }
 
-    const quad = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const setupPipeline = (fragSrc: string) => {
+      const quad = gl.createBuffer();
+      quadRef.current = quad;
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+
+      const prog = createProgram(gl, fragSrc);
+      if (prog) {
+        programRef.current = prog;
+        gl.useProgram(prog);
+        uniformsRef.current = {
+          u_resolution: gl.getUniformLocation(prog, 'u_resolution'),
+          u_time: gl.getUniformLocation(prog, 'u_time'),
+          u_camera: gl.getUniformLocation(prog, 'u_camera'),
+          u_zoom: gl.getUniformLocation(prog, 'u_zoom'),
+          u_clear_color: gl.getUniformLocation(prog, 'u_clear_color'),
+          u_accent_color: gl.getUniformLocation(prog, 'u_accent_color'),
+          u_metallic: gl.getUniformLocation(prog, 'u_metallic'),
+          u_roughness: gl.getUniformLocation(prog, 'u_roughness'),
+          u_pass_mode: gl.getUniformLocation(prog, 'u_pass_mode'),
+          u_scale: gl.getUniformLocation(prog, 'u_scale'),
+        };
+        const posLoc = gl.getAttribLocation(prog, 'a_pos');
+        if (posLoc >= 0) {
+          gl.enableVertexAttribArray(posLoc);
+          gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+        }
+        setWebglError(null);
+      } else {
+        programRef.current = null;
+      }
+    };
 
     const handleLost = (e: Event) => {
       e.preventDefault();
+      programRef.current = null;
+      quadRef.current = null;
       setContextLost(true);
     };
     const handleRestored = () => {
       setContextLost(false);
+      if (latestShaderOkRef.current && latestFragRef.current) {
+        setupPipeline(latestFragRef.current);
+      }
       stateRef.current.dirty = true;
     };
     canvas.addEventListener('webglcontextlost', handleLost);
     canvas.addEventListener('webglcontextrestored', handleRestored);
 
-    const initialProgram = createProgram(gl, glslFragment);
-    if (initialProgram) {
-      programRef.current = initialProgram;
-      gl.useProgram(initialProgram);
-      uniformsRef.current = {
-        u_resolution: gl.getUniformLocation(initialProgram, 'u_resolution'),
-        u_time: gl.getUniformLocation(initialProgram, 'u_time'),
-        u_camera: gl.getUniformLocation(initialProgram, 'u_camera'),
-        u_zoom: gl.getUniformLocation(initialProgram, 'u_zoom'),
-        u_clear_color: gl.getUniformLocation(initialProgram, 'u_clear_color'),
-        u_accent_color: gl.getUniformLocation(initialProgram, 'u_accent_color'),
-        u_metallic: gl.getUniformLocation(initialProgram, 'u_metallic'),
-        u_roughness: gl.getUniformLocation(initialProgram, 'u_roughness'),
-        u_pass_mode: gl.getUniformLocation(initialProgram, 'u_pass_mode'),
-        u_scale: gl.getUniformLocation(initialProgram, 'u_scale'),
-      };
-      const posLoc = gl.getAttribLocation(initialProgram, 'a_pos');
-      if (posLoc >= 0) {
-        gl.enableVertexAttribArray(posLoc);
-        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
-      }
-    }
+    setupPipeline(glslFragment);
 
     const resize = () => {
       const rect = container.getBoundingClientRect();
@@ -281,8 +306,12 @@ export function WgpuViewport({
       }
     };
     resize();
-    const ro = new ResizeObserver(resize);
-    ro.observe(container);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    if (ro) {
+      ro.observe(container);
+    } else {
+      window.addEventListener('resize', resize);
+    }
 
     let rafId = 0;
     let timerId = 0;
@@ -293,7 +322,9 @@ export function WgpuViewport({
     let lastReadoutTs = 0;
 
     const prefersReduced =
-      typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const drawFrame = (now: number) => {
       if (disposed) return;
@@ -356,14 +387,21 @@ export function WgpuViewport({
       window.cancelAnimationFrame(rafApi);
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(timerId);
-      ro.disconnect();
+      if (ro) {
+        ro.disconnect();
+      } else {
+        window.removeEventListener('resize', resize);
+      }
       canvas.removeEventListener('webglcontextlost', handleLost);
       canvas.removeEventListener('webglcontextrestored', handleRestored);
       if (programRef.current) {
         gl.deleteProgram(programRef.current);
         programRef.current = null;
       }
-      if (quad) gl.deleteBuffer(quad);
+      if (quadRef.current) {
+        gl.deleteBuffer(quadRef.current);
+        quadRef.current = null;
+      }
       glRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -409,14 +447,15 @@ export function WgpuViewport({
     if (!canvas) return;
     try {
       const url = canvas.toDataURL('image/png');
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `ferroide-${sceneParams.geometry}-${passMode}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setCaptured(true);
-      window.setTimeout(() => setCaptured(false), 1600);
+      const ok = downloadDataUrlNativeOrWeb(
+        `ferroide-${sceneParams.geometry}-${passMode}.png`,
+        url,
+        'image/png'
+      );
+      if (ok) {
+        setCaptured(true);
+        window.setTimeout(() => setCaptured(false), 1600);
+      }
     } catch {
       // Ignore capture errors in tainted contexts
     }
@@ -429,13 +468,13 @@ export function WgpuViewport({
       rotationSpeed: sceneParams.rotationSpeed,
       scale: sceneParams.scale,
     };
-    setOverrides({ ...base, [key]: val });
+    setOverrideEntry({ geometry: sceneParams.geometry, values: { ...base, [key]: val } });
   };
 
   const handleApplyToCode = () => {
     if (!overrides || !onApplyUniformsToCode) return;
     onApplyUniformsToCode(overrides);
-    setOverrides(null);
+    setOverrideEntry(null);
     setApplied(true);
     window.setTimeout(() => setApplied(false), 1500);
   };
@@ -461,6 +500,21 @@ export function WgpuViewport({
         }}
       >
         <div className="flex items-center gap-2 min-w-0">
+          {onBackToEditor && (
+            <button
+              type="button"
+              onClick={onBackToEditor}
+              aria-label="Back to code editor"
+              className="inline-flex items-center gap-1 px-2 py-1 min-h-[28px] rounded-md text-[11px] font-medium whitespace-nowrap hover:bg-white/[0.08] transition-colors shrink-0"
+              style={{
+                backgroundColor: 'var(--acode-active-soft)',
+                color: 'var(--acode-active)',
+              }}
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Editor
+            </button>
+          )}
           <span className="text-xs font-semibold whitespace-nowrap">wgpu Viewport</span>
           <span style={{ color: 'var(--acode-text-muted)' }} className="text-xs" aria-hidden="true">·</span>
           <span className="text-[11px] editor-font truncate" style={{ color: 'var(--acode-text-secondary)' }}>
@@ -605,7 +659,7 @@ export function WgpuViewport({
               {overrides && (
                 <button
                   type="button"
-                  onClick={() => setOverrides(null)}
+                  onClick={() => setOverrideEntry(null)}
                   className="px-2.5 py-1 rounded text-[11px] hover:bg-white/[0.06]"
                   style={{ color: 'var(--acode-text-secondary)' }}
                 >
