@@ -44,9 +44,9 @@ jobs:
 
       - name: Scaffold Capacitor Android shell
         env:
-          APP_URL: ${{ inputs.app_url }}
-          APP_ID: ${{ inputs.app_id }}
-          APP_NAME: ${{ inputs.app_name }}
+          APP_URL: ${{ inputs.app_url || 'https://ais-pre-vl46jnz6txzyn44xgt4nwt-1007372871870.asia-northeast1.run.app' }}
+          APP_ID: ${{ inputs.app_id || 'dev.ferroide.app' }}
+          APP_NAME: ${{ inputs.app_name || 'FerroIDE' }}
         run: |
           mkdir -p /tmp/ferro-apk/www
           cd /tmp/ferro-apk
