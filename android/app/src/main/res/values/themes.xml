@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.FerroIDE" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/acode_bg</item>
+        <item name="android:statusBarColor">@color/acode_primary</item>
+        <item name="android:navigationBarColor">@color/acode_primary</item>
+        <item name="android:colorPrimary">@color/acode_primary</item>
+        <item name="android:colorAccent">@color/acode_accent</item>
+    </style>
+</resources>
