@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+:root {
+  --acode-primary: #212121;
+  --acode-secondary: #1a1a1a;
+  --acode-bg: #141414;
+  --acode-gutter: #181818;
+  --acode-border: rgba(255, 255, 255, 0.09);
+  --acode-text: #e8e8e8;
+  --acode-text-secondary: #a9a9a9;
+  --acode-text-muted: #787878;
+  --acode-active: #3399ff;
+  --acode-active-soft: rgba(51, 153, 255, 0.16);
+  --acode-active-text: #0a1420;
+  --acode-hover: rgba(255, 255, 255, 0.06);
+  --acode-ok: #38c172;
+  --acode-warn: #f0b429;
+  --acode-err: #f05252;
+}
+
+html,
+body {
+  background-color: var(--acode-bg);
+  color: var(--acode-text);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.editor-font {
+  font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-ligatures: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-display {
+  font-family: var(--font-manrope), system-ui, sans-serif;
+}
+
+.font-sans-body {
+  font-family: var(--font-plus-jakarta-sans), system-ui, sans-serif;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

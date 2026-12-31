@@ -1,0 +1,6 @@
+{
+  "name": "FerroIDE",
+  "description": "Android-first Rust IDE with a live wgpu shader viewport, local cargo and naga compiler diagnostics, and interactive on-device debugging.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
